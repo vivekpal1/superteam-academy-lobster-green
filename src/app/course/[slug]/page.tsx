@@ -2,63 +2,16 @@
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-
-interface Lesson {
-  id: number;
-  title: string;
-  duration: string;
-}
-
-interface Course {
-  id: string;
-  title: string;
-  description: string;
-  lessons: Lesson[];
-  duration: string;
-  category: string;
-}
-
-const courseData: Record<string, Course> = {
-  'solana-basics': {
-    id: 'solana-basics',
-    title: 'Solana Development Basics',
-    description: 'Learn the fundamentals of building on Solana blockchain. This comprehensive course covers account model, transactions, programs, and deployment.',
-    lessons: [
-      { id: 1, title: 'Introduction to Solana', duration: '15 min' },
-      { id: 2, title: 'Setting Up Your Development Environment', duration: '20 min' },
-      { id: 3, title: 'Understanding the Account Model', duration: '30 min' },
-      { id: 4, title: 'Transactions and Instructions', duration: '25 min' },
-      { id: 5, title: 'Writing Your First Program', duration: '35 min' },
-      { id: 6, title: 'Testing and Deployment', duration: '30 min' },
-      { id: 7, title: 'Error Handling', duration: '20 min' },
-      { id: 8, title: 'Best Practices', duration: '25 min' },
-    ],
-    duration: '4 hours',
-    category: 'Beginner'
-  },
-  'smart-contracts': {
-    id: 'smart-contracts',
-    title: 'Smart Contract Development',
-    description: 'Write Anchor programs and deploy to mainnet. Master Rust-based smart contract development on Solana.',
-    lessons: [
-      { id: 1, title: 'Introduction to Anchor', duration: '20 min' },
-      { id: 2, title: 'Anchor Framework Setup', duration: '25 min' },
-      { id: 3, title: 'Writing PDA Programs', duration: '40 min' },
-      { id: 4, title: 'Token Program Integration', duration: '45 min' },
-      { id: 5, title: 'Cross-Program Invocation', duration: '35 min' },
-    ],
-    duration: '8 hours',
-    category: 'Intermediate'
-  }
-};
+import { courses } from '../../data/courses';
 
 export default function CoursePage() {
   const params = useParams();
   const router = useRouter();
   const slug = params.slug as string;
   const [enrolled, setEnrolled] = useState(false);
+  const [completedLessons, setCompletedLessons] = useState<number[]>([]);
 
-  const course = courseData[slug];
+  const course = courses[slug];
 
   useEffect(() => {
     const saved = localStorage.getItem('enrolledCourses');
@@ -66,13 +19,15 @@ export default function CoursePage() {
       const enrolledCourses = JSON.parse(saved);
       setEnrolled(enrolledCourses.includes(slug));
     }
+    const progress = localStorage.getItem(`progress_${slug}`);
+    if (progress) setCompletedLessons(JSON.parse(progress));
   }, [slug]);
 
   if (!course) {
     return (
       <div className="container" style={{ padding: '4rem 0', textAlign: 'center' }}>
         <h1>Course Not Found</h1>
-        <p style={{ color: 'var(--text-muted)' }}>The course you're looking for doesn't exist.</p>
+        <p style={{ color: 'var(--text-muted)' }}>The course you&apos;re looking for doesn&apos;t exist.</p>
         <a href="/" className="cta-button" style={{ marginTop: '1rem' }}>Back to Courses</a>
       </div>
     );
@@ -80,7 +35,7 @@ export default function CoursePage() {
 
   const handleEnroll = () => {
     const saved = localStorage.getItem('enrolledCourses');
-    let enrolledCourses = saved ? JSON.parse(saved) : [];
+    const enrolledCourses = saved ? JSON.parse(saved) : [];
     if (!enrolledCourses.includes(slug)) {
       enrolledCourses.push(slug);
       localStorage.setItem('enrolledCourses', JSON.stringify(enrolledCourses));
@@ -88,18 +43,23 @@ export default function CoursePage() {
     }
   };
 
+  const progress = course.lessons.length > 0
+    ? Math.round((completedLessons.length / course.lessons.length) * 100)
+    : 0;
+  const totalXp = course.lessons.length * course.xpPerLesson;
+
   return (
     <div className="course-detail">
       <div className="container">
-        <a href="/" className="back-link">← Back to Courses</a>
-        
+        <a href="/" className="back-link">&larr; Back to Courses</a>
+
         <div className="course-header">
           <div className="course-info">
-            <span className="course-badge" style={{ marginBottom: '0.5rem', display: 'inline-block' }}>{course.category}</span>
+            <span className="course-badge" style={{ marginBottom: '0.75rem', display: 'inline-block' }}>{course.category}</span>
             <h1>{course.title}</h1>
             <p>{course.description}</p>
           </div>
-          
+
           <div className="enroll-card">
             <h3>Course Details</h3>
             <div className="enroll-stats">
@@ -115,14 +75,36 @@ export default function CoursePage() {
                 <span>Level</span>
                 <span>{course.category}</span>
               </div>
+              <div className="enroll-stat">
+                <span>Total XP</span>
+                <span style={{ color: 'var(--primary)', fontWeight: 600 }}>+{totalXp}</span>
+              </div>
+              <div className="enroll-stat">
+                <span>Quizzes</span>
+                <span>{course.lessons.filter(l => l.quiz).length}</span>
+              </div>
             </div>
+            {enrolled && (
+              <div style={{ marginBottom: '1rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: '0.25rem' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Progress</span>
+                  <span>{progress}%</span>
+                </div>
+                <div className="progress-bar">
+                  <div className="progress-fill" style={{ width: `${progress}%` }}></div>
+                </div>
+              </div>
+            )}
             {enrolled ? (
-              <button className="enroll-button" onClick={() => router.push(`/learn/${slug}/1`)}>
-                Continue Learning →
+              <button className="enroll-button" onClick={() => {
+                const nextIncomplete = course.lessons.find(l => !completedLessons.includes(l.id));
+                router.push(`/learn/${slug}/${nextIncomplete ? nextIncomplete.id : 1}`);
+              }}>
+                {progress === 100 ? 'Review Course' : 'Continue Learning'}
               </button>
             ) : (
               <button className="enroll-button" onClick={handleEnroll}>
-                Enroll Now - Free
+                Enroll Now &mdash; Free
               </button>
             )}
           </div>
@@ -131,21 +113,29 @@ export default function CoursePage() {
         <section className="lessons-section">
           <h2>Course Curriculum</h2>
           <div className="lesson-list">
-            {course.lessons.map((lesson, index) => (
-              <a 
-                key={lesson.id} 
-                href={enrolled ? `/learn/${slug}/${lesson.id}` : '#'}
-                className="lesson-item"
-                style={{ pointerEvents: enrolled ? 'auto' : 'none', opacity: enrolled ? 1 : 0.6 }}
-              >
-                <div className="lesson-number">{index + 1}</div>
-                <div className="lesson-info">
-                  <div className="lesson-title">{lesson.title}</div>
-                  <div className="lesson-duration">{lesson.duration}</div>
-                </div>
-                <div className="lesson-status"></div>
-              </a>
-            ))}
+            {course.lessons.map((lesson, index) => {
+              const isComplete = completedLessons.includes(lesson.id);
+              return (
+                <a
+                  key={lesson.id}
+                  href={enrolled ? `/learn/${slug}/${lesson.id}` : '#'}
+                  className="lesson-item"
+                  style={{ pointerEvents: enrolled ? 'auto' : 'none', opacity: enrolled ? 1 : 0.6 }}
+                >
+                  <div className={`lesson-number ${isComplete ? 'completed' : ''}`} style={isComplete ? { background: 'var(--success)', color: '#000' } : {}}>
+                    {isComplete ? '\u2713' : index + 1}
+                  </div>
+                  <div className="lesson-info">
+                    <div className="lesson-title">{lesson.title}</div>
+                    <div className="lesson-duration">
+                      {lesson.duration}
+                      {lesson.quiz && <span style={{ marginLeft: '0.5rem', color: 'var(--secondary)', fontSize: '0.75rem' }}>+ Quiz</span>}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--primary)' }}>+{course.xpPerLesson} XP</div>
+                </a>
+              );
+            })}
           </div>
         </section>
       </div>

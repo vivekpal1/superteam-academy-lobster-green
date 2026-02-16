@@ -2,47 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-
-interface Lesson {
-  id: number;
-  title: string;
-  duration: string;
-  content: string;
-}
-
-interface Course {
-  id: string;
-  title: string;
-  lessons: Lesson[];
-}
-
-const courseData: Record<string, Course> = {
-  'solana-basics': {
-    id: 'solana-basics',
-    title: 'Solana Development Basics',
-    lessons: [
-      { id: 1, title: 'Introduction to Solana', duration: '15 min', content: 'Solana is a high-performance blockchain supporting builders creating crypto apps. With 65,000 TPS and sub-second finality, it offers an exceptional developer experience.\n\nKey concepts:\n• Proof of History (PoH) consensus\n• Sealevel parallel processing\n• Tower BFT consensus\n\nSolana\'s architecture enables mainstream-scale applications with fast transaction times and minimal fees.' },
-      { id: 2, title: 'Setting Up Your Development Environment', duration: '20 min', content: 'Install Rust, Anchor, and Solana CLI to start building. Use `solana-test-validator` for local development and deploy to devnet for testing.\n\nRequired tools:\n• Rust & Cargo\n• Anchor framework\n• Solana CLI\n• Node.js & npm' },
-      { id: 3, title: 'Understanding the Account Model', duration: '30 min', content: 'Everything on Solana is an account. Accounts store data and can be owned by programs. Learn about data accounts, executable accounts, and native accounts.\n\nKey points:\n• Accounts store state\n• Programs are executable\n• PDA (Program Derived Addresses) for deterministic addresses' },
-      { id: 4, title: 'Transactions and Instructions', duration: '25 min', content: 'Transactions contain instructions that tell programs what to do. Each transaction includes signatures, fee payer, and a list of instructions.\n\nTransaction flow:\n1. Client creates transaction\n2. Signs with private keys\n3. Submits to validator\n4. Programs execute instructions' },
-      { id: 5, title: 'Writing Your First Program', duration: '35 min', content: 'Create a simple "Hello World" program in Rust using Anchor. Define account structures, implement the entry point, and handle errors.\n\n```rust\nuse anchor_lang::prelude::*;\n\ndeclare_id!("...");\n\n#[program]\npub mod hello_world {\n    pub fn hello(ctx: Context<Hello>) -> Result<()> {\n        msg!("Hello, {}!", ctx.accounts.user.key());\n        Ok(())\n    }\n}\n```' },
-      { id: 6, title: 'Testing and Deployment', duration: '30 min', content: 'Write Anchor tests using TypeScript. Deploy to devnet using `anchor deploy` and verify with Solana Explorer.' },
-      { id: 7, title: 'Error Handling', duration: '20 min', content: 'Handle errors gracefully using Anchor\'s error types. Define custom error codes and handle program errors.' },
-      { id: 8, title: 'Best Practices', duration: '25 min', content: 'Follow security best practices: validate accounts, use bump seeds, implement access control, and audit your code.' },
-    ]
-  },
-  'smart-contracts': {
-    id: 'smart-contracts',
-    title: 'Smart Contract Development',
-    lessons: [
-      { id: 1, title: 'Introduction to Anchor', duration: '20 min', content: 'Anchor is a framework for Solana development. It provides a DSL for writing programs and handles boilerplate.' },
-      { id: 2, title: 'Anchor Framework Setup', duration: '25 min', content: 'Initialize a new Anchor project with `anchor init`. Configure Cargo.toml and Anchor.toml.' },
-      { id: 3, title: 'Writing PDA Programs', duration: '40 min', content: 'Program Derived Addresses (PDAs) are accounts derived from a program ID and seeds. Use them for state storage.' },
-      { id: 4, title: 'Token Program Integration', duration: '45 min', content: 'Integrate with SPL Token program. Create mint accounts, token accounts, and handle transfers.' },
-      { id: 5, title: 'Cross-Program Invocation', duration: '35 min', content: 'Call other programs from your program using CPI. Learn about invoke, invoke_signed, and security considerations.' },
-    ]
-  }
-};
+import { courses } from '../../../data/courses';
 
 export default function LearnPage() {
   const params = useParams();
@@ -51,16 +11,25 @@ export default function LearnPage() {
   const lessonId = parseInt(params.lessonId as string);
 
   const [completedLessons, setCompletedLessons] = useState<number[]>([]);
+  const [quizAnswer, setQuizAnswer] = useState<number | null>(null);
+  const [quizSubmitted, setQuizSubmitted] = useState(false);
+  const [xp, setXp] = useState(0);
 
-  const course = courseData[courseId];
+  const course = courses[courseId];
   const lesson = course?.lessons.find(l => l.id === lessonId);
 
   useEffect(() => {
     const saved = localStorage.getItem(`progress_${courseId}`);
-    if (saved) {
-      setCompletedLessons(JSON.parse(saved));
-    }
+    if (saved) setCompletedLessons(JSON.parse(saved));
+    const savedXp = localStorage.getItem('totalXp');
+    if (savedXp) setXp(parseInt(savedXp));
   }, [courseId]);
+
+  // Reset quiz state when lesson changes
+  useEffect(() => {
+    setQuizAnswer(null);
+    setQuizSubmitted(false);
+  }, [lessonId]);
 
   if (!course || !lesson) {
     return (
@@ -71,69 +40,174 @@ export default function LearnPage() {
     );
   }
 
+  const isCompleted = completedLessons.includes(lessonId);
+  const hasQuiz = !!lesson.quiz;
+  const quizPassed = quizSubmitted && quizAnswer === lesson.quiz?.correct;
+
   const markComplete = () => {
-    if (!completedLessons.includes(lessonId)) {
+    if (!isCompleted) {
       const newCompleted = [...completedLessons, lessonId];
       setCompletedLessons(newCompleted);
       localStorage.setItem(`progress_${courseId}`, JSON.stringify(newCompleted));
+
+      // Award XP
+      const newXp = xp + course.xpPerLesson;
+      setXp(newXp);
+      localStorage.setItem('totalXp', String(newXp));
+
+      // Track on leaderboard
+      const profile = JSON.parse(localStorage.getItem('userProfile') || '{}');
+      if (profile.name) {
+        const lb = JSON.parse(localStorage.getItem('leaderboard') || '[]');
+        const existing = lb.find((e: { name: string }) => e.name === profile.name);
+        if (existing) {
+          existing.xp = newXp;
+          existing.lessonsCompleted = (existing.lessonsCompleted || 0) + 1;
+        } else {
+          lb.push({ name: profile.name, wallet: profile.wallet || '', xp: newXp, lessonsCompleted: 1 });
+        }
+        localStorage.setItem('leaderboard', JSON.stringify(lb));
+      }
     }
-    
-    // Navigate to next lesson
+
     const nextLesson = course.lessons.find(l => l.id === lessonId + 1);
     if (nextLesson) {
       router.push(`/learn/${courseId}/${nextLesson.id}`);
     }
   };
 
+  const handleQuizSubmit = () => {
+    setQuizSubmitted(true);
+  };
+
   const currentIndex = course.lessons.findIndex(l => l.id === lessonId);
+  const progress = Math.round(((completedLessons.length) / course.lessons.length) * 100);
 
   return (
     <div className="learn-container container">
       <div className="lesson-main">
-        <a href={`/course/${courseId}`} className="back-link">← Back to Course</a>
-        
-        <div className="video-player">
-          🎬
-        </div>
-        
+        <a href={`/course/${courseId}`} className="back-link">&larr; Back to Course</a>
+
         <div className="lesson-content">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+            <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>
+              Lesson {currentIndex + 1} of {course.lessons.length}
+            </span>
+            <span style={{ fontSize: '0.875rem', color: 'var(--primary)', fontWeight: 600 }}>
+              +{course.xpPerLesson} XP
+            </span>
+          </div>
+
           <h1>{lesson.title}</h1>
-          <p style={{ whiteSpace: 'pre-wrap', marginTop: '1rem' }}>{lesson.content}</p>
-          
-          <div style={{ marginTop: '2rem', display: 'flex', gap: '1rem' }}>
-            <button 
-              className="cta-button" 
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{lesson.duration}</span>
+
+          <div className="lesson-text">
+            {lesson.content.split('\n').map((line, i) => {
+              if (line.startsWith('```')) return null;
+              if (line.match(/^- /)) {
+                return <li key={i} style={{ marginLeft: '1.5rem', marginBottom: '0.25rem' }}>{line.slice(2)}</li>;
+              }
+              if (line.match(/^\d+\./)) {
+                return <li key={i} style={{ marginLeft: '1.5rem', marginBottom: '0.25rem', listStyleType: 'decimal' }}>{line.replace(/^\d+\.\s*/, '')}</li>;
+              }
+              if (line.trim() === '') return <br key={i} />;
+              return <p key={i} style={{ marginBottom: '0.5rem' }}>{line}</p>;
+            })}
+          </div>
+
+          {hasQuiz && (
+            <div className="quiz-section">
+              <h3>Quiz</h3>
+              <p className="quiz-question">{lesson.quiz!.question}</p>
+              <div className="quiz-options">
+                {lesson.quiz!.options.map((opt, i) => (
+                  <button
+                    key={i}
+                    className={`quiz-option ${quizAnswer === i ? 'selected' : ''} ${
+                      quizSubmitted
+                        ? i === lesson.quiz!.correct
+                          ? 'correct'
+                          : quizAnswer === i
+                          ? 'wrong'
+                          : ''
+                        : ''
+                    }`}
+                    onClick={() => !quizSubmitted && setQuizAnswer(i)}
+                    disabled={quizSubmitted}
+                  >
+                    <span className="quiz-option-letter">{String.fromCharCode(65 + i)}</span>
+                    {opt}
+                  </button>
+                ))}
+              </div>
+              {!quizSubmitted ? (
+                <button
+                  className="cta-button"
+                  onClick={handleQuizSubmit}
+                  disabled={quizAnswer === null}
+                  style={{ marginTop: '1rem', opacity: quizAnswer === null ? 0.5 : 1 }}
+                >
+                  Submit Answer
+                </button>
+              ) : (
+                <div style={{ marginTop: '1rem', padding: '1rem', borderRadius: '8px', background: quizPassed ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)' }}>
+                  <p style={{ color: quizPassed ? 'var(--success)' : 'var(--error)', fontWeight: 600 }}>
+                    {quizPassed ? 'Correct!' : `Incorrect. The answer is: ${lesson.quiz!.options[lesson.quiz!.correct]}`}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ marginTop: '2rem', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+            {currentIndex > 0 && (
+              <button
+                className="cta-button"
+                style={{ background: 'var(--surface-elevated)', border: '1px solid var(--border)' }}
+                onClick={() => router.push(`/learn/${courseId}/${course.lessons[currentIndex - 1].id}`)}
+              >
+                &larr; Previous
+              </button>
+            )}
+            <button
+              className="cta-button"
               onClick={markComplete}
+              disabled={hasQuiz && !quizSubmitted}
+              style={{ opacity: hasQuiz && !quizSubmitted ? 0.5 : 1 }}
             >
-              {completedLessons.includes(lessonId) ? '✓ Completed' : 'Mark Complete & Next →'}
+              {isCompleted ? 'Completed' : currentIndex === course.lessons.length - 1 ? 'Complete Course' : 'Complete & Next'}
             </button>
           </div>
         </div>
       </div>
-      
+
       <aside className="sidebar">
         <div className="sidebar-header">
           <h3>{course.title}</h3>
-          <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-            Lesson {currentIndex + 1} of {course.lessons.length}
+          <div className="progress-bar" style={{ marginTop: '0.75rem' }}>
+            <div className="progress-fill" style={{ width: `${progress}%` }}></div>
+          </div>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+            {progress}% complete &middot; {completedLessons.length}/{course.lessons.length} lessons
           </p>
         </div>
-        
+
         <div className="sidebar-lessons">
           {course.lessons.map((l, index) => (
-            <a 
+            <a
               key={l.id}
               href={`/learn/${courseId}/${l.id}`}
               className={`sidebar-lesson ${l.id === lessonId ? 'active' : ''}`}
-              style={{ 
-                opacity: completedLessons.includes(l.id) ? 0.6 : 1,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem'
-              }}
             >
-              <span>{completedLessons.includes(l.id) ? '✓' : `${index + 1}.`}</span>
-              <span>{l.title}</span>
+              <span style={{ minWidth: '1.5rem' }}>
+                {completedLessons.includes(l.id) ? (
+                  <span style={{ color: 'var(--success)' }}>&#10003;</span>
+                ) : (
+                  `${index + 1}.`
+                )}
+              </span>
+              <span style={{ flex: 1 }}>{l.title}</span>
+              {l.quiz && <span style={{ fontSize: '0.7rem', color: 'var(--secondary)' }}>Quiz</span>}
             </a>
           ))}
         </div>
